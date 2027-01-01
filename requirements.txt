@@ -1,1 +1,2 @@
-PLACEHOLDER
+requests>=2.31.0
+androguard>=3.4.0
