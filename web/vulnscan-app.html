@@ -1,1 +1,370 @@
-PLACEHOLDER
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>vulnscan — análise de segurança</title>
+<meta name="claude:search" content="App de análise de segurança que roda no navegador: envie um .apk e veja falhas comuns (debuggable, allowBackup, tráfego HTTP, permissões sensíveis, componentes exportados, segredos no código) analisadas localmente, sem enviar o arquivo a nenhum servidor. Tem também uma aba para colar cabeçalhos HTTP de um site e checar headers de segurança e cookies inseguros. Baseado no projeto vulnscan.">
+<style>
+:root{
+  --bg:#f4f5f7;--card:#ffffff;--text:#16181d;--muted:#5b616e;--border:#e3e5ea;
+  --accent:#2f6fed;--high:#d1453a;--medium:#c97d13;--low:#3a7fae;--info:#5b616e;
+  --mono:#0d1117;color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1115;--card:#171a20;--text:#e8eaed;--muted:#9aa0ac;--border:#2a2e37;
+    --accent:#6ea2ff;--high:#ff6b60;--medium:#ffb84d;--low:#6fb3e0;--info:#9aa0ac;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1115;--card:#171a20;--text:#e8eaed;--muted:#9aa0ac;--border:#2a2e37;
+  --accent:#6ea2ff;--high:#ff6b60;--medium:#ffb84d;--low:#6fb3e0;--info:#9aa0ac;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{
+  margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+header{
+  padding:18px 16px 8px;max-width:760px;margin:0 auto;
+}
+h1{font-size:1.25rem;margin:0 0 4px}
+p.sub{color:var(--muted);margin:0;font-size:.92rem}
+main{max-width:760px;margin:0 auto;padding:12px 16px 40px}
+.tabs{display:flex;gap:8px;margin:16px 0}
+.tab{
+  flex:1;padding:10px;text-align:center;border-radius:10px;border:1px solid var(--border);
+  background:var(--card);cursor:pointer;font-weight:600;font-size:.9rem;
+}
+.tab.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:14px}
+.hidden{display:none}
+label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:6px}
+textarea,input[type=text]{
+  width:100%;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);
+  padding:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85rem;resize:vertical;
+}
+textarea{min-height:110px}
+.filebox{
+  border:2px dashed var(--border);border-radius:10px;padding:20px;text-align:center;cursor:pointer;
+}
+.filebox:hover{border-color:var(--accent)}
+button{
+  background:var(--accent);color:#fff;border:none;border-radius:8px;padding:11px 18px;
+  font-weight:600;font-size:.92rem;cursor:pointer;margin-top:12px;
+}
+button:disabled{opacity:.5;cursor:default}
+.finding{
+  border-left:4px solid var(--info);background:var(--bg);border-radius:8px;
+  padding:10px 12px;margin:8px 0;
+}
+.finding.high{border-color:var(--high)}
+.finding.medium{border-color:var(--medium)}
+.finding.low{border-color:var(--low)}
+.badge{
+  display:inline-block;font-size:.7rem;font-weight:700;text-transform:uppercase;
+  padding:2px 7px;border-radius:5px;margin-right:6px;color:#fff;
+}
+.badge.high{background:var(--high)}.badge.medium{background:var(--medium)}
+.badge.low{background:var(--low)}.badge.info{background:var(--info)}
+.finding .title{font-weight:600;font-size:.92rem}
+.finding .detail{color:var(--muted);font-size:.85rem;margin-top:3px}
+.empty{color:var(--muted);font-size:.9rem;text-align:center;padding:16px}
+.checklist{font-size:.82rem;color:var(--muted);line-height:1.7}
+.checklist code{background:var(--bg);padding:1px 5px;border-radius:4px}
+small.note{display:block;margin-top:10px;color:var(--muted);font-size:.78rem}
+.count{font-size:.8rem;color:var(--muted);margin-bottom:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>vulnscan</h1>
+  <p class="sub">Checagens de segurança estáticas, rodando localmente no seu navegador — nenhum arquivo é enviado para fora.</p>
+</header>
+<main>
+  <div class="tabs">
+    <div class="tab active" id="tabApkBtn" onclick="switchTab('apk')">APK</div>
+    <div class="tab" id="tabWebBtn" onclick="switchTab('web')">Web (headers)</div>
+  </div>
+
+  <section id="tabApk" class="card">
+    <label>Envie o .apk do seu app</label>
+    <div class="filebox" id="dropZone">
+      <input type="file" id="apkInput" accept=".apk" style="display:none">
+      <div id="dropText">Toque para escolher um arquivo .apk</div>
+    </div>
+    <small class="note">O arquivo é lido e descompactado inteiramente no seu dispositivo. Nada é enviado para um servidor.</small>
+    <div id="apkStatus" class="count"></div>
+    <div id="apkResults"></div>
+  </section>
+
+  <section id="tabWeb" class="card hidden">
+    <label>Cole os cabeçalhos de resposta HTTP do seu site (ex: saída de <code>curl -I</code> ou a aba Rede do navegador)</label>
+    <textarea id="headersInput" placeholder="HTTP/1.1 200 OK
+Server: nginx/1.18.0
+Content-Type: text/html
+Set-Cookie: session=abc123; Path=/"></textarea>
+    <button onclick="analyzeWeb()">Analisar headers</button>
+    <div id="webResults"></div>
+    <div class="card" style="margin-top:14px">
+      <strong style="font-size:.88rem">Checklist manual (o navegador não pode fazer essas sondas por política de rede)</strong>
+      <div class="checklist">
+        Teste manualmente se estes caminhos ficam acessíveis no seu site:<br>
+        <code>.git/config</code> · <code>.git/HEAD</code> · <code>.env</code> · <code>wp-config.php.bak</code> ·
+        <code>backup.zip</code> · <code>backup.sql</code> · <code>.DS_Store</code> · <code>admin/</code><br><br>
+        Também vale conferir: redirecionamento HTTP→HTTPS, validade do certificado TLS, listagem de diretório em
+        <code>uploads/</code>/<code>static/</code>, e sondas de XSS/SQLi refletido.<br>
+        Para isso com automação completa, rode o CLI original:
+        <code>pip install -r requirements.txt && vulnscan web https://seusite.com</code>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+function switchTab(t){
+  document.getElementById('tabApk').classList.toggle('hidden', t!=='apk');
+  document.getElementById('tabWeb').classList.toggle('hidden', t!=='web');
+  document.getElementById('tabApkBtn').classList.toggle('active', t==='apk');
+  document.getElementById('tabWebBtn').classList.toggle('active', t==='web');
+}
+
+// ---------- AXML (binary AndroidManifest.xml) parser ----------
+function parseAxml(buf){
+  const dv = new DataView(buf);
+  let pos = 0;
+  const u16 = () => { const v = dv.getUint16(pos, true); pos += 2; return v; };
+  const u32 = () => { const v = dv.getUint32(pos, true); pos += 4; return v; };
+  const i32 = () => { const v = dv.getInt32(pos, true); pos += 4; return v; };
+  u16(); u16(); u32(); // file header: type, headerSize, size
+  const strings = [];
+  const events = [];
+  while (pos < buf.byteLength - 8) {
+    const chunkStart = pos;
+    const type = u16(); u16(); const size = u32();
+    if (size <= 0) break;
+    if (type === 0x0001) { // string pool
+      const stringCount = u32(), styleCount = u32(), flags = u32();
+      const stringsStart = u32(); u32();
+      const offs = []; for (let i=0;i<stringCount;i++) offs.push(u32());
+      for (let i=0;i<styleCount;i++) u32();
+      const isUtf8 = (flags & 0x100) !== 0;
+      const dataStart = chunkStart + stringsStart;
+      for (let i=0;i<stringCount;i++){
+        let p = dataStart + offs[i];
+        try{
+          if (isUtf8){
+            let c = dv.getUint8(p); p++;
+            if (c & 0x80) p++;
+            let len = dv.getUint8(p); p++;
+            if (len & 0x80){ const l2 = dv.getUint8(p); p++; len = ((len&0x7f)<<8)|l2; }
+            strings.push(new TextDecoder('utf-8').decode(new Uint8Array(buf, p, len)));
+          } else {
+            let lenWord = dv.getUint16(p, true); p+=2; let len = lenWord;
+            if (lenWord & 0x8000){ const l2 = dv.getUint16(p,true); p+=2; len = ((lenWord&0x7fff)<<16)|l2; }
+            const chars=[]; for (let k=0;k<len;k++){ chars.push(dv.getUint16(p,true)); p+=2; }
+            strings.push(String.fromCharCode(...chars));
+          }
+        } catch(e){ strings.push(''); }
+      }
+      pos = chunkStart + size;
+    } else if (type === 0x0102) { // start element
+      u32(); u32(); // line, comment
+      i32(); // ns
+      const nameIdx = i32();
+      u16(); u16(); const attrCount = u16();
+      u16(); u16(); u16(); // idIdx, classIdx, styleIdx
+      const attrs = [];
+      for (let a=0; a<attrCount; a++){
+        i32(); // attr ns
+        const attrNameIdx = i32();
+        const rawValue = i32();
+        u16(); // size
+        const dataType = dv.getUint8(pos + 1); pos += 2; // res0(1) + dataType(1)
+        const data = u32();
+        let value;
+        if (dataType === 3) value = rawValue >= 0 ? strings[rawValue] : (data>=0?strings[data]:'');
+        else if (dataType === 0x12) value = data !== 0;
+        else value = data;
+        attrs.push({ name: attrNameIdx>=0 ? strings[attrNameIdx] : '?', value });
+      }
+      events.push({ type:'start', name: nameIdx>=0?strings[nameIdx]:'?', attrs });
+      pos = chunkStart + size;
+    } else if (type === 0x0103) { // end element
+      u32(); u32(); i32();
+      const nameIdx = i32();
+      events.push({ type:'end', name: nameIdx>=0?strings[nameIdx]:'?' });
+      pos = chunkStart + size;
+    } else {
+      pos = chunkStart + size;
+    }
+  }
+  return events;
+}
+
+function analyzeManifest(events){
+  const stack = [];
+  const r = { pkg:null, debuggable:false, allowBackup:undefined, cleartext:undefined, minSdk:null, permissions:[], components:[] };
+  for (const ev of events){
+    if (ev.type === 'start'){
+      const attrMap = {}; for (const a of ev.attrs) attrMap[a.name] = a.value;
+      const node = { name: ev.name, hasIntentFilter:false };
+      if (stack.length && ev.name === 'intent-filter') stack[stack.length-1].hasIntentFilter = true;
+      stack.push(node);
+      if (ev.name === 'manifest' && attrMap.package) r.pkg = attrMap.package;
+      if (ev.name === 'application'){
+        if (attrMap.debuggable === true) r.debuggable = true;
+        r.allowBackup = attrMap.allowBackup;
+        r.cleartext = attrMap.usesCleartextTraffic;
+      }
+      if (ev.name === 'uses-sdk' && attrMap.minSdkVersion != null) r.minSdk = attrMap.minSdkVersion;
+      if (ev.name === 'uses-permission' && attrMap.name) r.permissions.push(attrMap.name);
+      if (['activity','service','receiver','provider'].includes(ev.name)){
+        r.components.push({ type: ev.name, name: attrMap.name, exportedAttr: attrMap.exported, node });
+      }
+    } else {
+      stack.pop();
+    }
+  }
+  for (const c of r.components){
+    c.exported = c.exportedAttr === true || (c.exportedAttr === undefined && c.node.hasIntentFilter);
+  }
+  return r;
+}
+
+const DANGEROUS_PERMISSIONS = {
+  'android.permission.READ_SMS':'Lê SMS do usuário.',
+  'android.permission.SEND_SMS':'Envia SMS (pode gerar custos/abuso).',
+  'android.permission.READ_CONTACTS':'Lê contatos do usuário.',
+  'android.permission.ACCESS_FINE_LOCATION':'Localização precisa.',
+  'android.permission.RECORD_AUDIO':'Grava áudio do microfone.',
+  'android.permission.CAMERA':'Acessa a câmera.',
+  'android.permission.READ_CALL_LOG':'Lê histórico de chamadas.',
+  'android.permission.WRITE_EXTERNAL_STORAGE':'Escreve no armazenamento compartilhado.',
+  'android.permission.SYSTEM_ALERT_WINDOW':'Desenha por cima de outros apps (overlay).',
+  'android.permission.REQUEST_INSTALL_PACKAGES':'Pode instalar outros APKs.',
+};
+const SECRET_PATTERNS = [
+  ['Chave de acesso AWS', /AKIA[0-9A-Z]{16}/],
+  ['Chave de API Google', /AIza[0-9A-Za-z\-_]{35}/],
+  ['URL de Firebase', /https:\/\/[a-z0-9-]+\.firebaseio\.com/],
+  ['Chave privada RSA/PEM', /-----BEGIN (RSA )?PRIVATE KEY-----/],
+  ['Possível senha no código', /(password|senha|passwd)\s*=\s*['"][^'"]{4,}['"]/i],
+  ['Possível token/secret no código', /(secret|api_?key|token)\s*=\s*['"][A-Za-z0-9_\-]{12,}['"]/i],
+];
+
+function finding(sev, title, detail){ return { sev, title, detail }; }
+const ORDER = { high:0, medium:1, low:2, info:3 };
+
+function renderFindings(container, findings){
+  container.innerHTML = '';
+  if (!findings.length){ container.innerHTML = '<div class="empty">Nenhum achado. 🎉</div>'; return; }
+  findings.sort((a,b)=>ORDER[a.sev]-ORDER[b.sev]);
+  for (const f of findings){
+    const div = document.createElement('div');
+    div.className = 'finding ' + f.sev;
+    div.innerHTML = `<span class="badge ${f.sev}">${f.sev}</span><span class="title">${f.title}</span><div class="detail">${f.detail}</div>`;
+    container.appendChild(div);
+  }
+}
+
+document.getElementById('dropZone').addEventListener('click', ()=>document.getElementById('apkInput').click());
+document.getElementById('apkInput').addEventListener('change', handleApk);
+
+async function handleApk(e){
+  const file = e.target.files[0];
+  if (!file) return;
+  const statusEl = document.getElementById('apkStatus');
+  const resultsEl = document.getElementById('apkResults');
+  document.getElementById('dropText').textContent = file.name;
+  statusEl.textContent = 'Lendo e descompactando...';
+  resultsEl.innerHTML = '';
+  try {
+    const buf = await file.arrayBuffer();
+    const zip = await JSZip.loadAsync(buf);
+    const manifestEntry = zip.file('AndroidManifest.xml');
+    const findings = [];
+    if (manifestEntry){
+      try {
+        const mbuf = await manifestEntry.async('arraybuffer');
+        const events = parseAxml(mbuf);
+        const m = analyzeManifest(events);
+        if (m.debuggable) findings.push(finding('high','App marcado como debuggable','android:debuggable="true" permite anexar um depurador em produção e inspecionar/alterar o app em runtime. Remova antes de publicar.'));
+        if (m.allowBackup === undefined || m.allowBackup === true) findings.push(finding('medium','allowBackup habilitado (ou não definido)','Com ADB, dados do app podem ser extraídos via backup. Defina android:allowBackup="false" se não for necessário.'));
+        if (m.cleartext === true) findings.push(finding('medium','Tráfego HTTP em texto claro permitido','usesCleartextTraffic="true" permite conexões HTTP não criptografadas. Prefira HTTPS/TLS sempre.'));
+        if (m.minSdk != null && Number(m.minSdk) < 23) findings.push(finding('low', `minSdkVersion baixo (${m.minSdk})`, 'Versões de Android muito antigas (<6.0) têm menos proteções de segurança do sistema.'));
+        for (const perm of m.permissions) if (DANGEROUS_PERMISSIONS[perm]) findings.push(finding('info', `Permissão sensível: ${perm}`, DANGEROUS_PERMISSIONS[perm]));
+        for (const c of m.components){
+          if (c.exported) findings.push(finding('medium', `${c.type} exportado: ${c.name||'(sem nome)'}`, 'Outros apps no dispositivo podem iniciar/usar esse componente diretamente. Restrinja com android:permission ou exported="false" se não precisa ser público.'));
+        }
+        if (m.pkg) findings.unshift(finding('info', `Pacote: ${m.pkg}`, `minSdkVersion: ${m.minSdk ?? '?'}`));
+      } catch(err){
+        findings.push(finding('info','Não foi possível interpretar totalmente o AndroidManifest.xml binário', 'O formato AXML é complexo; para uma leitura garantida, rode o CLI original (pip install androguard) localmente.'));
+      }
+    } else {
+      findings.push(finding('info','AndroidManifest.xml não encontrado no pacote', 'Verifique se o arquivo enviado é um .apk válido.'));
+    }
+    // secret scan across text-like files
+    let blob = '';
+    const names = Object.keys(zip.files).filter(n => !zip.files[n].dir && /\.(xml|json|txt|properties)$/i.test(n));
+    for (const n of names.slice(0, 200)){
+      try {
+        const txt = await zip.files[n].async('string');
+        blob += txt.slice(0, 20000) + '\n';
+        if (blob.length > 3_000_000) break;
+      } catch(e){}
+    }
+    for (const [label, re] of SECRET_PATTERNS){
+      if (re.test(blob)) findings.push(finding('high', `Possível segredo exposto: ${label}`, 'Encontrado um padrão compatível em arquivos do pacote. Segredos não devem ser embutidos no app — use um backend para guardá-los.'));
+    }
+    statusEl.textContent = `${findings.length} achado(s)`;
+    renderFindings(resultsEl, findings);
+  } catch(err){
+    statusEl.textContent = '';
+    resultsEl.innerHTML = `<div class="finding high"><span class="badge high">erro</span><span class="title">Não foi possível ler o arquivo</span><div class="detail">${(err&&err.message)||err}</div></div>`;
+  }
+}
+
+const SECURITY_HEADERS = {
+  'content-security-policy':'Ajuda a mitigar XSS/injeção de conteúdo.',
+  'x-frame-options':'Previne clickjacking.',
+  'x-content-type-options':'Previne MIME sniffing.',
+  'strict-transport-security':'Força HTTPS (HSTS).',
+  'referrer-policy':'Controla vazamento de URLs via Referer.',
+  'permissions-policy':'Restringe APIs do navegador (câmera, geo, etc).',
+};
+
+function analyzeWeb(){
+  const raw = document.getElementById('headersInput').value;
+  const findings = [];
+  const headers = {};
+  const cookieLines = [];
+  raw.split('\n').forEach(line=>{
+    const idx = line.indexOf(':');
+    if (idx === -1) return;
+    const k = line.slice(0, idx).trim().toLowerCase();
+    const v = line.slice(idx+1).trim();
+    if (k === 'set-cookie') cookieLines.push(v); else headers[k] = v;
+  });
+  for (const [h, why] of Object.entries(SECURITY_HEADERS)) if (!(h in headers)) findings.push(finding('medium', `Header ausente: ${h}`, why));
+  if (headers['server']) findings.push(finding('low','Versão de servidor exposta', `Header Server revela: '${headers['server']}'. Considere ocultar a versão.`));
+  if (headers['x-powered-by']) findings.push(finding('low','Tecnologia exposta (X-Powered-By)', `'${headers['x-powered-by']}' — pode ajudar um atacante a mirar exploits conhecidos.`));
+  for (const c of cookieLines){
+    const name = c.split('=')[0];
+    const lower = c.toLowerCase();
+    const missing = [];
+    if (!lower.includes('secure')) missing.push('Secure');
+    if (!lower.includes('httponly')) missing.push('HttpOnly');
+    if (missing.length) findings.push(finding('medium', `Cookie '${name}' sem flag(s) ${missing.join(', ')}`, 'Cookies de sessão sem Secure/HttpOnly podem ser roubados via XSS ou rede insegura.'));
+  }
+  renderFindings(document.getElementById('webResults'), findings);
+}
+</script>
+</body>
+</html>
